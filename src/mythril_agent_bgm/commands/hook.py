@@ -4,11 +4,13 @@ Host hook entry points for AI BGM.
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
 import click
 
+from mythril_agent_bgm.commands.integrations.zcode import has_running_subagents
 from mythril_agent_bgm.commands.play import is_music_type_playing, start_background_player
 from mythril_agent_bgm.commands.stop import kill_existing_player
 from mythril_agent_bgm.utils.common import get_config_dir, get_lock_file, is_bgm_enabled
@@ -160,3 +162,18 @@ def end():
             return
         kill_existing_player()
         _clear_owner()
+
+
+@hook.command("zcode-stop")
+def zcode_stop():
+    """Keep work music while ZCode subagents run, otherwise play done."""
+    if not is_bgm_enabled():
+        return
+
+    session_id = _session_id(_read_stdin_payload()) or os.environ.get("ZCODE_SESSION_ID", "")
+    if has_running_subagents(session_id):
+        if not is_music_type_playing("work"):
+            start_background_player("work", 0)
+        return
+
+    start_background_player("done", 1)

@@ -248,3 +248,66 @@ def test_hook_help_lists_phases():
     assert result.exit_code == 0
     for name in ("work", "stop", "idle", "end"):
         assert f"\n  {name} " in result.stdout
+
+
+def _invoke_zcode_stop(input_text, running, work_playing=False, env=None, bgm_enabled=True):
+    """Invoke ``hook zcode-stop`` with the subagent probe and playback mocked."""
+    with (
+        mock.patch("mythril_agent_bgm.commands.hook.is_bgm_enabled", return_value=bgm_enabled),
+        mock.patch(
+            "mythril_agent_bgm.commands.hook.has_running_subagents", return_value=running
+        ) as probe,
+        mock.patch(
+            "mythril_agent_bgm.commands.hook.is_music_type_playing",
+            return_value=work_playing,
+        ),
+        mock.patch("mythril_agent_bgm.commands.hook.start_background_player") as start,
+    ):
+        result = CliRunner().invoke(hook, ["zcode-stop"], input=input_text, env=env or {})
+    return result, probe, start
+
+
+ZCODE_PAYLOAD = json.dumps({"session_id": "sess_main", "hook_event_name": "Stop"})
+
+
+def test_zcode_stop_plays_done_without_subagents():
+    result, probe, start = _invoke_zcode_stop(ZCODE_PAYLOAD, running=False)
+    assert result.exit_code == 0
+    probe.assert_called_once_with("sess_main")
+    start.assert_called_once_with("done", 1)
+
+
+def test_zcode_stop_keeps_work_while_subagents_run():
+    result, _, start = _invoke_zcode_stop(ZCODE_PAYLOAD, running=True)
+    assert result.exit_code == 0
+    start.assert_called_once_with("work", 0)
+
+
+def test_zcode_stop_does_not_restart_playing_work():
+    result, _, start = _invoke_zcode_stop(ZCODE_PAYLOAD, running=True, work_playing=True)
+    assert result.exit_code == 0
+    start.assert_not_called()
+
+
+def test_zcode_stop_falls_back_to_session_env():
+    result, probe, start = _invoke_zcode_stop(
+        "not json", running=True, env={"ZCODE_SESSION_ID": "sess_env"}
+    )
+    assert result.exit_code == 0
+    probe.assert_called_once_with("sess_env")
+    start.assert_called_once_with("work", 0)
+
+
+def test_zcode_stop_leaves_claude_owner_untouched(tmp_path):
+    _owner_file(tmp_path).write_text("claude-session", encoding="utf-8")
+    result, _, start = _invoke_zcode_stop(ZCODE_PAYLOAD, running=False)
+    assert result.exit_code == 0
+    start.assert_called_once_with("done", 1)
+    assert _owner_file(tmp_path).read_text(encoding="utf-8") == "claude-session"
+
+
+def test_zcode_stop_noop_when_disabled():
+    result, probe, start = _invoke_zcode_stop(ZCODE_PAYLOAD, running=True, bgm_enabled=False)
+    assert result.exit_code == 0
+    probe.assert_not_called()
+    start.assert_not_called()

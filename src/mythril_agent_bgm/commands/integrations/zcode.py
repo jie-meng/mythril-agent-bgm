@@ -20,13 +20,23 @@ runs hooks with a sanitized PATH (homebrew + system + its bundled tools) that
 has no pyenv shims, so a bare ``bgm`` fails with exit 127 (command not found)
 and no music plays.
 
+ZCode's ``Stop`` fires when the main turn ends, while background subagents
+may still be working, and its payload carries no list of background tasks.
+ZCode keeps a status record per subagent under ``~/.zcode/cli/agents``, so
+``bgm hook zcode-stop`` keeps work music while a subagent of the session is
+still marked running (see ``has_running_subagents``). When the
+child finishes, ZCode runs a follow-up main turn whose ``Stop`` plays done.
+
 Reference: the ``zcode-configuration-guide`` and ``diagnosing-hooks`` skills
 shipped with the ZCode client.
 """
 
+import json
+import re
 import shlex
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -61,6 +71,61 @@ def _bgm_command(*args: str) -> str:
     return " ".join([shlex.quote(_bgm_path()), *args])
 
 
+#: A "running" record older than this is a leftover from a crashed host, not
+#: live work. ZCode rewrites the record when an agent starts or is resumed.
+RUNNING_SUBAGENT_MAX_AGE_SECONDS = 12 * 60 * 60
+
+_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def zcode_agents_dir() -> Path:
+    """Directory where ZCode keeps one folder per subagent, grouped by parent session."""
+    return Path.home() / ".zcode" / "cli" / "agents"
+
+
+def _subagent_records(session_id: str, now: float) -> List[Tuple[str, bool]]:
+    """``(child session id, is running)`` for each subagent ``session_id`` spawned."""
+    if not _SESSION_ID_RE.fullmatch(session_id):
+        return []
+
+    records: List[Tuple[str, bool]] = []
+    for metadata_file in (zcode_agents_dir() / session_id).glob("*/metadata.json"):
+        try:
+            age = now - metadata_file.stat().st_mtime
+            metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(metadata, dict):
+            continue
+        child = metadata.get("childSessionId")
+        running = metadata.get("status") == "running" and age <= RUNNING_SUBAGENT_MAX_AGE_SECONDS
+        records.append((child if isinstance(child, str) else "", running))
+    return records
+
+
+def has_running_subagents(session_id: str) -> bool:
+    """Whether a subagent spawned by ``session_id`` (or by its subagents) still runs.
+
+    ZCode writes ``metadata.json`` with status ``running`` when a subagent starts
+    or resumes and ``completed`` / ``failed`` / ``stopped`` when it ends. The
+    files are private to ZCode, so anything unreadable counts as "not running"
+    and the caller falls back to playing done.
+    """
+    now = time.time()
+    pending = [session_id]
+    seen = set()
+    while pending:
+        current = pending.pop()
+        if not current or current in seen:
+            continue
+        seen.add(current)
+        for child, running in _subagent_records(current, now):
+            if running:
+                return True
+            pending.append(child)
+    return False
+
+
 class ZcodeIntegration(AIToolIntegration):
     """Integration for ZCode."""
 
@@ -78,7 +143,8 @@ class ZcodeIntegration(AIToolIntegration):
 
         Configures hooks for:
         - UserPromptSubmit: Start work music
-        - Stop: Play done music
+        - Stop: Keep work music while subagents of the session still run,
+          otherwise play done
         - PermissionRequest: Play notification music
         - PostToolUse: Switch back to work music once the user answers a
           permission prompt. ``bgm play work 0`` is idempotent (a no-op while
@@ -123,7 +189,7 @@ class ZcodeIntegration(AIToolIntegration):
 
         return {
             "UserPromptSubmit": entry(_bgm_command("play", "work", "0")),
-            "Stop": entry(_bgm_command("play", "done")),
+            "Stop": entry(_bgm_command("hook", "zcode-stop")),
             "PermissionRequest": entry(_bgm_command("play", "notification", "0")),
             "PostToolUse": entry(_bgm_command("play", "work", "0")),
         }
