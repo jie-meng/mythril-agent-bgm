@@ -8,10 +8,12 @@ import time
 from pathlib import Path
 from unittest import mock
 
+import pytest
 from click.testing import CliRunner
 
 from mythril_agent_bgm.commands.disable import disable
 from mythril_agent_bgm.utils.common import is_bgm_enabled
+from mythril_agent_bgm.utils.platform_utils import is_windows
 
 
 def _invoke_disable(tmp_path: Path):
@@ -42,6 +44,7 @@ def _spawn_detached_player() -> int:
     return int(out.stdout.strip())
 
 
+@pytest.mark.skipif(is_windows(), reason="spawns the fake player with sh")
 def test_disable_stops_running_player(tmp_path):
     pid = _spawn_detached_player()
     pid_file = tmp_path / "bgm_player.pid"

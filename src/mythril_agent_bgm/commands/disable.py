@@ -18,7 +18,7 @@ def disable():
     play no audio). This does NOT remove hooks from your AI tools — to do
     that, run ``bgm setup`` and uncheck the rows you want to unhook.
     """
-    # Switch off before stopping so a hook racing in after the kill sees "disabled".
+    # Switch off before stopping so a hook that checks after this write sees "disabled".
     set_bgm_enable(False)
     with FileLock(str(get_lock_file())):
         killed = kill_existing_player()
