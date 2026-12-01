@@ -1,0 +1,21 @@
+src/mythril_agent_bgm/commands/disable.py
+  s_dd6d271465ad99::t_9fe768b0c9a037 21
+tests/test_disable.py
+  s_dd6d271465ad99::t_4bec735d15addf 11,16,47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "24469cd6961be0fb286cff40fef2eae225c30d62",
+  "prompts": {},
+  "sessions": {
+    "s_dd6d271465ad99": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1321f7fb-f70e-4bce-be11-5d2e319877f1",
+        "model": "unknown"
+      },
+      "human_author": "Jie Meng <jmengxy@gmail.com>"
+    }
+  }
+}
