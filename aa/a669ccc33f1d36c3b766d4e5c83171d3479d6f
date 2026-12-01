@@ -1,0 +1,25 @@
+src/mythril_agent_bgm/commands/hook.py
+  s_cac2d08822c864::t_27cc9a27e3a5a3 7,13,165-179
+src/mythril_agent_bgm/commands/integrations/zcode.py
+  s_cac2d08822c864::t_220eb706a29f95 23-29,34-35,39,74-128,146-147,192
+tests/test_hook.py
+  s_cac2d08822c864::t_a221634d738881 251-313
+tests/test_zcode_integration.py
+  s_cac2d08822c864::t_37fd29635eadb0 5-6,11,13,15-19,91,181-183,219,239,291,326-435
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aaa669ccc33f1d36c3b766d4e5c83171d3479d6f",
+  "prompts": {},
+  "sessions": {
+    "s_cac2d08822c864": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9ebd1eef-5a7e-408b-9e4e-5a724104ce16",
+        "model": "unknown"
+      },
+      "human_author": "Jie Meng <jmengxy@gmail.com>"
+    }
+  }
+}
