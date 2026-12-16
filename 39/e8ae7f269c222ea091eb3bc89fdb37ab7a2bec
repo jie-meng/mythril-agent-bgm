@@ -1,0 +1,30 @@
+docs/OpenCode-Plugin-Issues.md
+  s_c18d8b80fbdd67::t_feae88fb21ff1a 224-226,270-305
+  s_c18d8b80fbdd67::t_e332d7e8228c93 306-308
+tests/opencode_plugin_harness.mjs
+  s_c18d8b80fbdd67::t_13a55f7cef669f 1-67
+tests/test_opencode_integration.py
+  s_c18d8b80fbdd67::t_c7a530dd08bc1c 151
+  s_c18d8b80fbdd67::t_55756eb799142f 189,196
+  s_c18d8b80fbdd67::t_3b618166668d3a 144-150,152-165
+  s_c18d8b80fbdd67::t_aea7c00a3370c8 1-143,166-188,190-195,197-219
+src/mythril_agent_bgm/commands/integrations/opencode.py
+  s_c18d8b80fbdd67::t_75b8d6d8719717 120,128,130-131,148
+  s_c18d8b80fbdd67::t_d1e40d09741550 35-37,92-101,111,114-119,121-124,129,132,134-135,138-142,149,154,168-169,176,179-186,188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "39e8ae7f269c222ea091eb3bc89fdb37ab7a2bec",
+  "prompts": {},
+  "sessions": {
+    "s_c18d8b80fbdd67": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a27e9e-38bb-77e7-9955-17aa06f5c05c",
+        "model": "deepseek-v4.1-flash-1214"
+      },
+      "human_author": "Jie Meng <jmengxy@gmail.com>"
+    }
+  }
+}
