@@ -1,0 +1,26 @@
+tests/pi_extension_harness.mjs
+  s_eb16a8fa7a5850::t_0208b7cdc88386 1-84
+src/mythril_agent_bgm/commands/integrations/pi.py
+  s_eb16a8fa7a5850::t_e3646a3cd7a2e7 60-73,86-94,97,102-103,105-106,109-129,155-156
+  s_eb16a8fa7a5850::t_bdecdae87bd070 12-17
+tests/test_pi_integration.py
+  s_eb16a8fa7a5850::t_cb03789b276c00 90,92-93,96-100
+  s_eb16a8fa7a5850::t_28ddf3c7e29981 153,159,161,180,205,232
+  s_eb16a8fa7a5850::t_c43b008aed223f 4-5,8,10,18-20,116,119-124,126-130,144-145,150-152,154-158,160,162-179,181-204,206-231,233-273
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2558e0d538d3655b1556ebd046ff3384d7f98e43",
+  "prompts": {},
+  "sessions": {
+    "s_eb16a8fa7a5850": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d80fcc817ffe4G4RJKQGWeNkvC",
+        "model": "deepseek-v4.1-flash-1214"
+      },
+      "human_author": "Jie Meng <jmengxy@gmail.com>"
+    }
+  }
+}
