@@ -32,7 +32,9 @@ import { spawn as spawnChild } from "node:child_process";
 export const BGMPlugin = {
   id: "bgm",
   setup: async (ctx) => {
-    let mainSessionID = null;
+    const mainSessions = new Set();
+    const childSessions = new Set();
+    const workingSessions = new Set();
     let isWorking = false;
     let lastIdleTime = 0;
     let isWaitingInput = false;
@@ -87,6 +89,16 @@ export const BGMPlugin = {
       runBgm("play", "notification", "0");
     };
 
+    const markWorking = (sessionID) => {
+      workingSessions.add(sessionID);
+      startWork();
+    };
+
+    const markIdle = (sessionID) => {
+      workingSessions.delete(sessionID);
+      if (workingSessions.size === 0) finishWork();
+    };
+
     const onEvent = (event) => {
       // 2.x events are flat: { type, data }. The 1.x shape was
       // { type, properties }, which is why reading properties silently
@@ -96,41 +108,50 @@ export const BGMPlugin = {
 
       // Ignore sessions owned by another location's plugin instance.
       if (!belongsHere(event)) return;
+      if (typeof type !== "string") return;
 
       if (type === "session.created") {
-        // Subagent sessions carry parentID; only the main one drives the music.
-        if (data.parentID || mainSessionID !== null) return;
-        mainSessionID = data.sessionID ?? null;
-        isWorking = false;
-        lastIdleTime = 0;
-        isWaitingInput = false;
+        const sessionID = data.sessionID;
+        if (!sessionID) return;
+        // Subagent sessions carry parentID; only top-level sessions drive the
+        // music. Remember children so their events stay ignored below.
+        if (data.parentID) {
+          childSessions.add(sessionID);
+          mainSessions.delete(sessionID);
+          return;
+        }
+        mainSessions.add(sessionID);
+        workingSessions.delete(sessionID);
         return;
       }
 
-      if (mainSessionID === null) {
+      const sessionID = data.sessionID ?? data?.info?.id;
+
+      if (type === "session.deleted" && childSessions.delete(sessionID)) return;
+
+      if (type === "session.inbox.enqueued" && data?.item?.type === "user") {
         // session.created can be missed when the plugin loads after the
-        // session starts. Adopt the first user prompt that belongs here.
-        if (type !== "session.inbox.enqueued" || data?.item?.type !== "user") return;
-        mainSessionID = data.sessionID ?? null;
+        // session starts. Adopt any top-level session that speaks up here.
+        if (sessionID && !childSessions.has(sessionID)) mainSessions.add(sessionID);
       }
 
-      if (data.sessionID !== undefined && data.sessionID !== mainSessionID) return;
+      if (type.startsWith("session.")) {
+        if (sessionID === undefined || !mainSessions.has(sessionID)) return;
+      } else if (sessionID !== undefined && !mainSessions.has(sessionID)) {
+        return;
+      }
 
       switch (type) {
         case "session.inbox.enqueued":
           // A run can queue several user/synthetic items; the debounce keeps
           // the work track from reshuffling on every one of them.
-          if (
-            !isWorking &&
-            data?.item?.type === "user" &&
-            Date.now() - lastIdleTime > DEBOUNCE_MS
-          ) {
-            startWork();
+          if (data?.item?.type === "user" && Date.now() - lastIdleTime > DEBOUNCE_MS) {
+            markWorking(sessionID);
           }
           break;
 
         case "session.execution.started":
-          startWork();
+          markWorking(sessionID);
           break;
 
         case "permission.asked":
@@ -144,23 +165,27 @@ export const BGMPlugin = {
           break;
 
         case "session.status":
-          if (data?.status?.type === "busy") startWork();
-          else if (data?.status?.type === "idle") finishWork();
+          if (data?.status?.type === "busy") markWorking(sessionID);
+          else if (data?.status?.type === "idle") markIdle(sessionID);
           break;
 
         case "session.idle":
         case "session.execution.succeeded":
         case "session.execution.failed":
         case "session.execution.interrupted":
-          finishWork();
+          markIdle(sessionID);
           break;
 
-        case "session.deleted":
-          isWorking = false;
-          isWaitingInput = false;
-          mainSessionID = null;
-          runBgm("stop");
+        case "session.deleted": {
+          mainSessions.delete(sessionID);
+          workingSessions.delete(sessionID);
+          if (workingSessions.size === 0 && (isWorking || isWaitingInput)) {
+            isWorking = false;
+            isWaitingInput = false;
+            runBgm("stop");
+          }
           break;
+        }
       }
     };
 

@@ -221,9 +221,9 @@ undefined` entirely). Every instance therefore adopted the same session and each
 one restarted the music: 6–7 `bgm play work 0` calls per run.
 
 The working gate is: drop events whose own `location.directory` differs from
-`ctx.location.directory`, adopt exactly one main session per instance (subagents are
-skipped via `data.parentID`), and afterwards key everything on that `sessionID`.
-After the fix: exactly one `play work 0` and one `play done` per run.
+`ctx.location.directory`, track every top-level main session in that directory
+(subagents are skipped via `data.parentID`), and key the remaining events on those
+session IDs. After the fix: exactly one `play work 0` and one `play done` per run.
 
 ### Migration Map (V1 → V2)
 
@@ -264,6 +264,45 @@ the SSE stream ends, and `setup` returns an abort-based cleanup.
 | `pytest tests/` | 113 passed |
 | `black --check`, `mypy` on the changed file | clean |
 | Installed-package drift | site-packages copy synced from the repo (0.1.11 vs 0.1.12) so `bgm setup` cannot write the V1 file back; `is_up_to_date()` → `True` |
+
+---
+
+## Issue: One Directory Tracks Only One Main Session (2026-12-16)
+
+### Problem
+
+In OpenCode 2.x a long-running TUI keeps playing BGM for its adopted session, while
+another session in the same directory (a new session in the same window, or a second
+window) starts working without any music. Opening OpenCode in another directory plays
+normally.
+
+### Root Cause
+
+The service (`opencode serve --service`) is shared by every TUI and holds one plugin
+instance per open directory. The plugin latched `mainSessionID` to the first top-level
+session seen in `session.created` (`if (data.parentID || mainSessionID !== null) return;`)
+and dropped every later event with `data.sessionID !== mainSessionID`. Any other main
+session in the same directory — including one created later — was invisible to the
+plugin forever.
+
+### Fix
+
+Replace the single `mainSessionID` with three sets per instance:
+
+- `mainSessions` — top-level sessions seen in `session.created` (no `parentID`), plus
+  sessions adopted from `session.inbox.enqueued` when `session.created` was missed.
+- `childSessions` — subagent sessions (created with `parentID`), always ignored.
+- `workingSessions` — main sessions that started work (`session.execution.started`,
+  `session.status` busy, or a debounced user inbox item). Work music starts when the
+  first enters and `done` plays only when the set empties; `session.deleted` removes
+  the session and stops the music only when no other session is working.
+
+### Verification
+
+| Step | Result |
+|------|--------|
+| `tests/test_opencode_integration.py` (Node harness + fake bgm) | pass — second main session plays, concurrent sessions wait for all idle, subagents/other locations ignored |
+| Same scenarios against the old template | fail — second session never plays, first idle plays done early |
 
 ---
 
