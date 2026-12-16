@@ -1,15 +1,22 @@
 #!/usr/bin/env python3
 """Tests for the Pi Coding Agent (pi) AI tool integration."""
 
+import json
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+from typing import Any, Dict, List
 from unittest import mock
 
 import pytest
 
 from mythril_agent_bgm.commands.integrations.pi import PiIntegration
 from mythril_agent_bgm.commands.integrations.registry import IntegrationRegistry
+
+NODE = shutil.which("node")
+HARNESS = Path(__file__).with_name("pi_extension_harness.mjs")
 
 
 @pytest.fixture
@@ -80,10 +87,17 @@ def test_generate_extension_contains_expected_pieces():
     assert "windowsHide: true" in ext
     assert 'child.on("error", () => {})' in ext
     assert "child.unref()" in ext
-    # Work/done gating and question bookkeeping.
+    # Work/done gating, background subagents, and question bookkeeping.
     assert "let lastWorkTime = 0;" in ext
+    assert "let agentRunning = false;" in ext
+    assert "const activeSubagents = new Set();" in ext
     assert "const pendingQuestions = new Set();" in ext
     assert "lastWorkTime > 0" in ext
+    assert "const finishWork = () => {" in ext
+    assert "if (agentRunning || activeSubagents.size > 0) return;" in ext
+    assert 'pi.events.on("subagent:async-started"' in ext
+    assert 'pi.events.on("subagent:async-complete"' in ext
+    assert 'if (process.env.PI_SUBAGENT_CHILD === "1") return;' in ext
     assert "pendingQuestions.add(event.toolCallId)" in ext
     assert "pendingQuestions.delete(event.toolCallId)" in ext
     assert "pendingQuestions.clear()" in ext
@@ -99,13 +113,21 @@ def test_generate_extension_event_mapping():
     ext = PiIntegration._generate_extension("/x/bgm")
     # agent_start drives work and records the timestamp.
     start_block = ext[ext.index('pi.on("agent_start"') : ext.index('pi.on("agent_end"')]
+    assert "agentRunning = true" in start_block
     assert "lastWorkTime = Date.now()" in start_block
     assert 'run("play", "work", "0")' in start_block
-    # agent_end gates the done cue on work music having actually played.
-    end_block = ext[ext.index('pi.on("agent_end"') : ext.index('pi.on("tool_call"')]
-    assert "lastWorkTime > 0" in end_block
-    assert 'run("play", "done")' in end_block
+    # agent_end only finishes; finishWork defers done while main is active or
+    # background subagents are still running.
+    end_block = ext[ext.index('pi.on("agent_end"') : ext.index("if (pi.events")]
+    assert "agentRunning = false" in end_block
+    assert "finishWork()" in end_block
+    assert 'run("play", "done")' not in end_block
     assert 'run("play", "work", "0")' not in end_block
+    # Background subagent events keep activeSubagents in sync.
+    events_block = ext[ext.index("if (pi.events") : ext.index('pi.on("tool_call"')]
+    assert "activeSubagents.add(runId)" in events_block
+    assert "activeSubagents.delete(runId)" in events_block
+    assert "finishWork()" in events_block
     # tool_call -> notification, pendingQuestions add, work marker reset.
     call_block = ext[ext.index('pi.on("tool_call"') : ext.index('pi.on("tool_result"')]
     assert "pendingQuestions.add(event.toolCallId)" in call_block
@@ -119,8 +141,134 @@ def test_generate_extension_event_mapping():
     # session_shutdown clears bookkeeping first, then stops the music.
     shutdown_block = ext[ext.index('pi.on("session_shutdown"') :]
     assert "pendingQuestions.clear()" in shutdown_block
+    assert "activeSubagents.clear()" in shutdown_block
+    assert "agentRunning = false" in shutdown_block
     assert "lastWorkTime = 0" in shutdown_block
     assert 'run("stop")' in shutdown_block
+
+
+SCENARIOS: Dict[str, List[Dict[str, Any]]] = {
+    "main_turn": [
+        {"event": "agent_start"},
+        {"expect": ["play work 0"]},
+        {"event": "agent_end"},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    "background_subagent_keeps_work": [
+        {"event": "agent_start"},
+        {"expect": ["play work 0"]},
+        {"bus": "subagent:async-started", "data": {"id": "run1"}},
+        {"expect": ["play work 0"]},
+        {"event": "agent_end"},
+        {"expect": ["play work 0"], "settle": 200},
+        {"bus": "subagent:async-complete", "data": {"runId": "run1"}},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    "multiple_background_subagents": [
+        {"event": "agent_start"},
+        {"bus": "subagent:async-started", "data": {"id": "run1"}},
+        {"bus": "subagent:async-started", "data": {"id": "run2"}},
+        {"event": "agent_end"},
+        {"expect": ["play work 0"], "settle": 200},
+        {"bus": "subagent:async-complete", "data": {"runId": "run1"}},
+        {"expect": ["play work 0"], "settle": 200},
+        {"bus": "subagent:async-complete", "data": {"runId": "run2"}},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    "background_starts_while_idle": [
+        {"bus": "subagent:async-started", "data": {"id": "run1"}},
+        {"expect": ["play work 0"]},
+        {"bus": "subagent:async-started", "data": {"id": "run2"}},
+        {"expect": ["play work 0"], "settle": 200},
+        {"bus": "subagent:async-complete", "data": {"runId": "run1"}},
+        {"expect": ["play work 0"], "settle": 200},
+        {"bus": "subagent:async-complete", "data": {"runId": "run2"}},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    "background_completes_during_main_turn": [
+        {"event": "agent_start"},
+        {"bus": "subagent:async-started", "data": {"id": "run1"}},
+        {"bus": "subagent:async-complete", "data": {"runId": "run1"}},
+        {"expect": ["play work 0"], "settle": 200},
+        {"event": "agent_end"},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    "ignores_unknown_completion": [
+        {"event": "agent_start"},
+        {"bus": "subagent:async-complete", "data": {"runId": "other"}},
+        {"expect": ["play work 0"], "settle": 200},
+        {"event": "agent_end"},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    "question_flow": [
+        {"event": "agent_start"},
+        {"expect": ["play work 0"]},
+        {"event": "tool_call", "data": {"toolName": "question", "toolCallId": "q1"}},
+        {"expect": ["play work 0", "play notification 0"]},
+        {"event": "tool_result", "data": {"toolName": "question", "toolCallId": "q1"}},
+        {"expect": ["play work 0", "play notification 0", "play work 0"]},
+        {"event": "agent_end"},
+        {"expect": ["play work 0", "play notification 0", "play work 0", "play done"]},
+    ],
+    "session_shutdown_clears_subagents": [
+        {"event": "agent_start"},
+        {"bus": "subagent:async-started", "data": {"id": "run1"}},
+        {"event": "agent_end"},
+        {"expect": ["play work 0"], "settle": 200},
+        {"event": "session_shutdown", "data": {"reason": "quit"}},
+        {"expect": ["play work 0", "stop"]},
+        {"bus": "subagent:async-complete", "data": {"runId": "run1"}},
+        {"expect": ["play work 0", "stop"], "settle": 200},
+    ],
+    "child_runner_inert": [
+        {"event": "agent_start"},
+        {"event": "tool_call", "data": {"toolName": "question", "toolCallId": "q1"}},
+        {"event": "agent_end"},
+        {"event": "session_shutdown", "data": {"reason": "quit"}},
+        {"expect": [], "settle": 250},
+    ],
+    "legacy_pi_without_event_bus": [
+        {"event": "agent_start"},
+        {"expect": ["play work 0"]},
+        {"event": "agent_end"},
+        {"expect": ["play work 0", "play done"]},
+    ],
+}
+
+SCENARIO_ENV: Dict[str, Dict[str, str]] = {
+    "child_runner_inert": {"PI_SUBAGENT_CHILD": "1"},
+    "legacy_pi_without_event_bus": {"PI_HARNESS_NO_EVENTS": "1"},
+}
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or NODE is None,
+    reason="extension harness needs Node and a POSIX fake bgm executable",
+)
+@pytest.mark.parametrize("name,steps", SCENARIOS.items())
+def test_pi_extension_scenario(name: str, steps: List[Dict[str, Any]], tmp_path: Path) -> None:
+    fake_bgm = tmp_path / "fake-bgm"
+    log_path = tmp_path / "calls.log"
+    fake_bgm.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$BGM_LOG"\n', encoding="utf-8")
+    fake_bgm.chmod(0o755)
+
+    extension_path = tmp_path / "mythril-agent-bgm.mjs"
+    extension_path.write_text(PiIntegration._generate_extension(str(fake_bgm)), encoding="utf-8")
+    steps_path = tmp_path / "steps.json"
+    steps_path.write_text(json.dumps(steps), encoding="utf-8")
+
+    env = dict(os.environ, BGM_LOG=str(log_path))
+    env.pop("PI_SUBAGENT_CHILD", None)
+    env.pop("PI_SUBAGENT_RUNNER_PID", None)
+    env.update(SCENARIO_ENV.get(name, {}))
+    result = subprocess.run(
+        [NODE, str(HARNESS), extension_path.as_uri(), str(steps_path)],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=30,
+    )
+    assert result.returncode == 0, f"[{name}] {result.stderr}"
 
 
 def test_generate_extension_embeds_windows_bgm_path():

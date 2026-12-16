@@ -9,6 +9,12 @@ modules (loaded through jiti, hot-reloadable via ``/reload``). BGM hooks in by
 writing a single generated extension file that subscribes to pi session events
 (``agent_start`` / ``agent_end`` / ``tool_call`` / ``tool_result`` /
 ``session_shutdown``) and spawns the ``bgm`` CLI as a detached child process.
+When pi-subagents is installed, background subagent runs are tracked through
+``subagent:async-started`` / ``subagent:async-complete`` on ``pi.events`` so
+the work music keeps playing after the main agent's ``agent_end`` until every
+background subagent finishes. The detached pi-subagents runner loads ambient
+extensions too, so the generated extension returns early when
+``PI_SUBAGENT_CHILD=1`` marks a child host.
 
 The generated extension is plain-JS-compatible ESM (types expressed as JSDoc
 only, no TS annotations) so it stays loadable by jiti and passes ``node
@@ -49,14 +55,22 @@ import { spawn } from "node:child_process";
 
 const BGM = __BGM_PATH_JSON__;
 
-// Module-level bookkeeping: time of the last work-music start (gates the
-// done cue so a session that never played work stays silent) and the tool
-// call ids of question/ask-style tools still awaiting the user's answer.
-let lastWorkTime = 0;
-const pendingQuestions = new Set();
-
 /** @param {import("@earendil-works/pi-coding-agent").ExtensionAPI} pi */
 export default function (pi) {
+  // pi-subagents loads ambient extensions inside its detached background
+  // runner process. That copy must stay inert: the parent session owns the
+  // music and tracks background subagents through pi.events.
+  if (process.env.PI_SUBAGENT_CHILD === "1") return;
+
+  // Bookkeeping: time of the last work-music start (gates the done cue so a
+  // session that never played work stays silent), whether the main agent
+  // loop is active, the background subagent runs still alive, and the tool
+  // call ids of question/ask-style tools still awaiting the user's answer.
+  let lastWorkTime = 0;
+  let agentRunning = false;
+  const activeSubagents = new Set();
+  const pendingQuestions = new Set();
+
   const run = (...args) => {
     const child = spawn(BGM, args, {
       stdio: "ignore",
@@ -69,19 +83,49 @@ export default function (pi) {
     child.unref();
   };
 
+  // Play the done cue only when the main agent is idle and no background
+  // subagent is still running.
+  const finishWork = () => {
+    if (agentRunning || activeSubagents.size > 0) return;
+    if (lastWorkTime > 0) {
+      run("play", "done");
+    }
+  };
+
   // A real user prompt starts (or restarts) the work loop.
   pi.on("agent_start", () => {
+    agentRunning = true;
     lastWorkTime = Date.now();
     run("play", "work", "0");
   });
 
-  // Task finished: play the done cue, gated on work music having actually
-  // played this session.
+  // Main agent loop ended. A background subagent may still be running, so
+  // keep work music looping until the last one completes.
   pi.on("agent_end", () => {
-    if (lastWorkTime > 0) {
-      run("play", "done");
-    }
+    agentRunning = false;
+    finishWork();
   });
+
+  // pi-subagents reports detached background runs on the in-process event
+  // bus. They keep running after the main turn ends, so agent_end alone
+  // cannot tell when the work is actually finished.
+  if (pi.events && typeof pi.events.on === "function") {
+    pi.events.on("subagent:async-started", (event) => {
+      const runId = event && (event.id || event.runId);
+      if (!runId) return;
+      activeSubagents.add(runId);
+      if (!agentRunning && activeSubagents.size === 1) {
+        lastWorkTime = Date.now();
+        run("play", "work", "0");
+      }
+    });
+
+    pi.events.on("subagent:async-complete", (event) => {
+      const runId = event && (event.runId || event.id);
+      if (!runId || !activeSubagents.delete(runId)) return;
+      finishWork();
+    });
+  }
 
   // A question/ask-style tool is waiting on the user: play the notification
   // cue and reset the work marker so the answer restarts work music.
@@ -108,6 +152,8 @@ export default function (pi) {
   // first, then stop the music.
   pi.on("session_shutdown", () => {
     pendingQuestions.clear();
+    activeSubagents.clear();
+    agentRunning = false;
     lastWorkTime = 0;
     run("stop");
   });
