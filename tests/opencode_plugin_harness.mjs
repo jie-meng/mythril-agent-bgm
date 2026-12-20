@@ -1,9 +1,14 @@
 // Node harness that drives the generated OpenCode BGM plugin with mock events.
 //
 // argv[2] = plugin module path, argv[3] = JSON steps file. The fake bgm
-// executable records each invocation in $BGM_LOG. Steps either push an event
-// into the plugin's subscription stream or assert the accumulated calls.
+// executable records each invocation in $BGM_LOG. Steps push an event into
+// the plugin's subscription stream, move the plugin's clock forward
+// ({ advance: ms }), or assert the accumulated calls.
 import fs from "node:fs";
+
+let clockOffset = 0;
+const realNow = Date.now;
+Date.now = () => realNow() + clockOffset;
 
 const pluginModule = await import(process.argv[2]);
 const plugin = pluginModule.default;
@@ -43,6 +48,13 @@ const calls = () => {
 const same = (a, b) => a.length === b.length && a.every((value, index) => value === b[index]);
 
 for (const step of steps) {
+  if (step.advance) {
+    // Let the plugin consume every pushed event at the current time first.
+    while (queue.length > 0) await sleep(5);
+    await sleep(50);
+    clockOffset += step.advance;
+    continue;
+  }
   if (step.push) {
     queue.push(step.push);
     if (wake) {

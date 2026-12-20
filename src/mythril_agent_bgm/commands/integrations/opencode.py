@@ -34,12 +34,18 @@ export const BGMPlugin = {
   setup: async (ctx) => {
     const mainSessions = new Set();
     const childSessions = new Set();
-    const workingSessions = new Set();
+    // sessionID -> time of its last event while working.
+    const workingSessions = new Map();
     let isWorking = false;
     let lastIdleTime = 0;
     let isWaitingInput = false;
 
     const DEBOUNCE_MS = 2000;
+    // OpenCode can leave a session busy without ever publishing a terminal
+    // event (seen with a session suspended right after an interrupt). Such a
+    // session would hold the music forever, so one silent this long no longer
+    // counts as working.
+    const STALE_MS = 10 * 60 * 1000;
     const BGM = __BGM_PATH__;
 
     // OpenCode keeps one plugin instance per open location and broadcasts every
@@ -89,13 +95,23 @@ export const BGMPlugin = {
       runBgm("play", "notification", "0");
     };
 
+    const pruneStale = () => {
+      const now = Date.now();
+      for (const [sessionID, lastSeen] of workingSessions) {
+        if (now - lastSeen > STALE_MS) workingSessions.delete(sessionID);
+      }
+    };
+
     const markWorking = (sessionID) => {
-      workingSessions.add(sessionID);
+      pruneStale();
+      if (workingSessions.size === 0) isWorking = false;
+      workingSessions.set(sessionID, Date.now());
       startWork();
     };
 
     const markIdle = (sessionID) => {
       workingSessions.delete(sessionID);
+      pruneStale();
       if (workingSessions.size === 0) finishWork();
     };
 
@@ -141,6 +157,9 @@ export const BGMPlugin = {
         return;
       }
 
+      pruneStale();
+      if (workingSessions.has(sessionID)) workingSessions.set(sessionID, Date.now());
+
       switch (type) {
         case "session.inbox.enqueued":
           // A run can queue several user/synthetic items; the debounce keeps
@@ -161,7 +180,9 @@ export const BGMPlugin = {
 
         case "permission.replied":
         case "form.replied":
-          if (isWaitingInput) startWork();
+          if (!isWaitingInput) break;
+          if (sessionID !== undefined) workingSessions.set(sessionID, Date.now());
+          startWork();
           break;
 
         case "session.status":

@@ -23,6 +23,7 @@ pytestmark = pytest.mark.skipif(
 
 PROJECT = "/work/proj"
 OTHER = "/work/other"
+STALE_MS = 10 * 60 * 1000
 
 
 def created(session_id: str, parent_id: str = "", directory: str = PROJECT) -> Dict[str, Any]:
@@ -159,6 +160,76 @@ SCENARIOS: Dict[str, List[Dict[str, Any]]] = {
         {"push": created("S2")},
         {"push": enqueued("S2")},
         {"expect": ["play work 0"]},
+        {"push": idle("S1")},
+        {"expect": ["play work 0"], "settle": 250},
+        {"push": idle("S2")},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    # A session OpenCode left busy without a terminal event must not hold the
+    # music forever: after STALE_MS of silence it stops counting as working.
+    "stale_session_released_on_idle": [
+        {"push": created("GHOST")},
+        {"push": started("GHOST")},
+        {"expect": ["play work 0"]},
+        {"advance": STALE_MS + 1000},
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"expect": ["play work 0", "play work 0"]},
+        {"push": idle("S1")},
+        {"expect": ["play work 0", "play work 0", "play done"]},
+    ],
+    "stale_session_released_on_next_work": [
+        {"push": created("GHOST")},
+        {"push": started("GHOST")},
+        {"expect": ["play work 0"]},
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": idle("S1")},
+        {"expect": ["play work 0"], "settle": 250},
+        {"advance": STALE_MS + 1000},
+        {"push": enqueued("S1")},
+        {"expect": ["play work 0", "play work 0"]},
+        {"push": idle("S1")},
+        {"expect": ["play work 0", "play work 0", "play done"]},
+    ],
+    # The stuck session itself being resumed must also play work again.
+    "stale_session_resumed_itself": [
+        {"push": created("GHOST")},
+        {"push": started("GHOST")},
+        {"expect": ["play work 0"]},
+        {"advance": STALE_MS + 1000},
+        {"push": enqueued("GHOST")},
+        {"expect": ["play work 0", "play work 0"]},
+        {"push": idle("GHOST")},
+        {"expect": ["play work 0", "play work 0", "play done"]},
+    ],
+    # A long permission wait does not drop the session once it resumes.
+    "long_permission_wait_keeps_session": [
+        {"push": created("S1")},
+        {"push": created("S2")},
+        {"push": started("S1")},
+        {"expect": ["play work 0"]},
+        {"push": permission("permission.asked", "S1")},
+        {"expect": ["play work 0", "play notification 0"]},
+        {"advance": STALE_MS + 60_000},
+        {"push": permission("permission.replied", "S1")},
+        {"expect": ["play work 0", "play notification 0", "play work 0"]},
+        {"push": started("S2")},
+        {"push": idle("S2")},
+        {"expect": ["play work 0", "play notification 0", "play work 0"], "settle": 250},
+        {"push": idle("S1")},
+        {"expect": ["play work 0", "play notification 0", "play work 0", "play done"]},
+    ],
+    # Any event of a working session keeps it alive past STALE_MS.
+    "active_session_not_stale": [
+        {"push": created("S1")},
+        {"push": created("S2")},
+        {"push": started("S1")},
+        {"push": started("S2")},
+        {"expect": ["play work 0"]},
+        {"advance": STALE_MS - 60_000},
+        {"push": {"type": "session.tool.called", "data": {"sessionID": "S2"}}},
+        {"advance": 120_000},
         {"push": idle("S1")},
         {"expect": ["play work 0"], "settle": 250},
         {"push": idle("S2")},
