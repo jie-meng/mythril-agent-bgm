@@ -168,6 +168,10 @@ class PiIntegration(AIToolIntegration):
         """Get Pi Coding Agent tool information."""
         return ("pi", "Pi Coding Agent")
 
+    def get_executable_names(self) -> Tuple[str, ...]:
+        """The pi command; a leftover config directory alone is not an install."""
+        return ("pi",)
+
     def get_settings_path(self) -> Path:
         """Get the generated extension file path."""
         return Path.home() / ".pi" / "agent" / "extensions" / _EXTENSION_NAME

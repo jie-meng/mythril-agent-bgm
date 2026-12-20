@@ -46,6 +46,10 @@ class ClineIntegration(AIToolIntegration):
         """Get Cline CLI tool information."""
         return ("cline", "Cline CLI")
 
+    def get_executable_names(self) -> Tuple[str, ...]:
+        """The cline command; a leftover config directory alone is not an install."""
+        return ("cline",)
+
     def get_settings_path(self) -> Path:
         """Get the Cline CLI runtime hooks directory."""
         return Path.home() / ".cline" / "hooks"

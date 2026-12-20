@@ -4,6 +4,7 @@ Base class for AI tool integrations.
 """
 
 import json
+import shutil
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Tuple
@@ -21,6 +22,7 @@ class AIToolIntegration(ABC):
 
     Subclasses may override:
     - get_config_dir(): Return the tool's config root directory for install detection
+    - get_executable_names(): Commands that must be on PATH for the tool to count as installed
     - perform_setup(): Customize the full setup flow (default: JSON read/write)
     - perform_cleanup(): Customize the full cleanup flow (default: JSON read/write)
     - is_configured(): Customize how to detect existing BGM configuration
@@ -80,6 +82,23 @@ class AIToolIntegration(ABC):
         Override when the settings file is nested deeper than the config root.
         """
         return self.get_settings_path().parent
+
+    def get_executable_names(self) -> Tuple[str, ...]:
+        """
+        Commands of which at least one must be on PATH for the tool to count as installed.
+
+        Empty by default: GUI apps and tools with several front ends are detected
+        by their config directory alone. CLI-only tools override this, because
+        uninstalling a CLI leaves its config directory behind.
+        """
+        return ()
+
+    def is_installed(self) -> bool:
+        """Whether the config directory exists and any declared command is on PATH."""
+        if not self.get_config_dir().exists():
+            return False
+        names = self.get_executable_names()
+        return not names or any(shutil.which(name) for name in names)
 
     def perform_setup(self) -> Tuple[bool, str]:
         """

@@ -155,6 +155,8 @@ Adding a new AI tool integration:
 1. Create `mythril_agent_bgm/commands/integrations/<toolname>.py`
 2. Implement `AIToolIntegration` abstract class (including `cleanup_hooks`)
 3. Register in `mythril_agent_bgm/commands/integrations/registry.py`
+4. CLI-only tool → override `get_executable_names()` so a leftover config dir after uninstall is not
+   reported as installed. Leave it empty for GUI apps or tools with a desktop front end sharing the config.
 
 Example:
 ```python

@@ -16,6 +16,10 @@ class GeminiIntegration(AIToolIntegration):
         """Get Gemini CLI tool information."""
         return ("gemini", "Gemini CLI")
 
+    def get_executable_names(self) -> Tuple[str, ...]:
+        """The gemini command; a leftover config directory alone is not an install."""
+        return ("gemini",)
+
     def get_settings_path(self) -> Path:
         """Get Gemini CLI settings path."""
         return Path.home() / ".gemini" / "settings.json"

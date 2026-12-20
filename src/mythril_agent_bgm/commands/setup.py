@@ -55,8 +55,8 @@ import curses  # noqa: E402
 
 
 def check_tool_installed(integration: AIToolIntegration) -> bool:
-    """Check if an AI tool is installed by verifying its config directory exists."""
-    return integration.get_config_dir().exists()
+    """Check if an AI tool is installed. See :meth:`AIToolIntegration.is_installed`."""
+    return integration.is_installed()
 
 
 def setup_integration(integration: AIToolIntegration) -> Tuple[bool, str]:

@@ -38,6 +38,10 @@ class CopilotIntegration(AIToolIntegration):
         """Get GitHub Copilot CLI tool information."""
         return ("copilot", "GitHub Copilot CLI")
 
+    def get_executable_names(self) -> Tuple[str, ...]:
+        """The copilot command; a leftover config directory alone is not an install."""
+        return ("copilot",)
+
     def get_settings_path(self) -> Path:
         """Path to the BGM-managed hooks file inside Copilot's hooks directory."""
         return _copilot_home() / "hooks" / HOOK_FILE_NAME
