@@ -1,0 +1,37 @@
+src/mythril_agent_bgm/commands/integrations/copilot.py
+  s_025a0f5924970d::t_cc3680a68b36c0 41-44
+src/mythril_agent_bgm/commands/integrations/pi.py
+  s_025a0f5924970d::t_cc3680a68b36c0 171-174
+src/mythril_agent_bgm/commands/setup.py
+  s_025a0f5924970d::t_cc3680a68b36c0 58-59
+AGENTS.md
+  s_025a0f5924970d::t_0c5161eaa83096 158-159
+src/mythril_agent_bgm/commands/integrations/cline.py
+  s_025a0f5924970d::t_cc3680a68b36c0 49-52
+src/mythril_agent_bgm/commands/integrations/__init__.py
+  s_025a0f5924970d::t_925205b9ad6920 97
+  s_025a0f5924970d::t_cc3680a68b36c0 7,25,86-96,98-101
+  s_025a0f5924970d::t_a9e02a548b9cc3 102
+src/mythril_agent_bgm/commands/integrations/gemini.py
+  s_025a0f5924970d::t_cc3680a68b36c0 19-22
+tests/test_install_detection.py
+  s_025a0f5924970d::t_925205b9ad6920 2
+  s_025a0f5924970d::t_fe61a1d862fd38 18-28
+  s_025a0f5924970d::t_bf2425012c6669 1,3-17,29-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e518b9d64ba68e379ef0182041912a9f49396939",
+  "prompts": {},
+  "sessions": {
+    "s_025a0f5924970d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "efba7819-37cc-4f98-900b-176e3c311ee2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Jie Meng <jmengxy@gmail.com>"
+    }
+  }
+}
