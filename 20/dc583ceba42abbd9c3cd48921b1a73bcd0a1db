@@ -1,0 +1,27 @@
+tests/test_opencode_integration.py
+  s_22cc01adc6ceb8::t_bfa6ac0d400239 29,31,337-345,347,403-427
+  s_22cc01adc6ceb8::t_2777d8358eeb02 28,30,32-37,303,306,308,319,321,323,331,333-336,381-402,428-454,480
+docs/OpenCode-Plugin-Issues.md
+  s_22cc01adc6ceb8::t_892f06a95c9610 335-357
+src/mythril_agent_bgm/commands/integrations/opencode.py
+  s_22cc01adc6ceb8::t_2777d8358eeb02 115,117-120,241-242,244
+tests/opencode_plugin_harness.mjs
+  s_22cc01adc6ceb8::t_2777d8358eeb02 6,73-76
+  s_22cc01adc6ceb8::t_bfa6ac0d400239 7-8,77-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "20dc583ceba42abbd9c3cd48921b1a73bcd0a1db",
+  "prompts": {},
+  "sessions": {
+    "s_22cc01adc6ceb8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1ccc0db0-b540-4901-9453-ee420ce202d2",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Jie Meng <jmengxy@gmail.com>"
+    }
+  }
+}
