@@ -3,7 +3,9 @@
 // argv[2] = plugin module path, argv[3] = JSON steps file. The fake bgm
 // executable records each invocation in $BGM_LOG. Steps push an event into
 // the plugin's subscription stream, move the plugin's clock forward
-// ({ advance: ms }, which also fires its intervals once), or assert the accumulated calls.
+// ({ advance: ms }, which also fires its intervals once), let another tool change
+// the music behind the plugin's back ({ external: call }), or assert the accumulated calls
+// ({ expect }) or how often bgm was launched, no-ops included ({ launches: count }).
 import fs from "node:fs";
 
 let clockOffset = 0;
@@ -65,6 +67,22 @@ for (const step of steps) {
       const resolve = wake;
       wake = null;
       resolve();
+    }
+    continue;
+  }
+  if (step.external) {
+    while (queue.length > 0) await sleep(5);
+    await sleep(50);
+    fs.appendFileSync(logPath, `${step.external}\n`);
+    continue;
+  }
+  if (step.launches) {
+    while (queue.length > 0) await sleep(5);
+    await sleep(250);
+    const launched = fs.readFileSync(`${logPath}.raw`, "utf8").split("\n").filter(Boolean).length;
+    if (launched !== step.launches) {
+      console.error(JSON.stringify({ expectedLaunches: step.launches, launched }));
+      process.exit(1);
     }
     continue;
   }

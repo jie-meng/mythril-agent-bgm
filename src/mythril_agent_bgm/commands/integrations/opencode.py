@@ -112,10 +112,12 @@ export const BGMPlugin = {
       if (workingSessions.has(sessionID)) workingSessions.set(sessionID, Date.now());
     };
 
-    const markWorking = (sessionID) => {
+    const markWorking = (sessionID, isPrompt = false) => {
       pruneStale();
-      // During the wake grace the work track is still playing: keep it.
-      if (workingSessions.size === 0 && finishTimer === null) isWorking = false;
+      // Another tool may have stopped the music while isWorking stayed true (a
+      // subagent or another session holds it), so every new turn asks again.
+      // `bgm play work` keeps the current track if it is still playing.
+      if (isPrompt || !workingSessions.has(sessionID)) isWorking = false;
       workingSessions.set(sessionID, Date.now());
       startWork();
     };
@@ -236,10 +238,10 @@ export const BGMPlugin = {
 
       switch (type) {
         case "session.inbox.enqueued":
-          // A run can queue several user/synthetic items; the debounce keeps
-          // the work track from reshuffling on every one of them.
+          // An item queued right as the turn ends must not cut off the done
+          // track; if it starts a new turn, execution.started plays work.
           if (data?.item?.type === "user" && Date.now() - lastIdleTime > DEBOUNCE_MS) {
-            markWorking(sessionID);
+            markWorking(sessionID, true);
           }
           break;
 

@@ -25,6 +25,16 @@ PROJECT = "/work/proj"
 OTHER = "/work/other"
 STALE_MS = 10 * 60 * 1000
 
+# Like the real `bgm play`, asking for work music that is already playing changes
+# nothing, so the log lists what the user hears; "$BGM_LOG.raw" has every launch.
+FAKE_BGM = """#!/bin/sh
+printf '%s\\n' "$*" >> "$BGM_LOG.raw"
+if [ "$*" = "play work 0" ] && [ "$(tail -n 1 "$BGM_LOG" 2>/dev/null)" = "$*" ]; then
+  exit 0
+fi
+printf '%s\\n' "$*" >> "$BGM_LOG"
+"""
+
 
 def created(session_id: str, parent_id: str = "", directory: str = PROJECT) -> Dict[str, Any]:
     data: Dict[str, Any] = {"sessionID": session_id, "location": {"directory": directory}}
@@ -290,11 +300,12 @@ SCENARIOS: Dict[str, List[Dict[str, Any]]] = {
         {"push": started("GHOST")},
         {"expect": ["play work 0"]},
         {"advance": STALE_MS + 1000},
+        {"external": "play done"},
         {"push": created("S1")},
         {"push": started("S1")},
-        {"expect": ["play work 0", "play work 0"]},
+        {"expect": ["play work 0", "play done", "play work 0"]},
         {"push": idle("S1")},
-        {"expect": ["play work 0", "play work 0", "play done"]},
+        {"expect": ["play work 0", "play done", "play work 0", "play done"]},
     ],
     "stale_session_released_on_next_work": [
         {"push": created("GHOST")},
@@ -305,10 +316,11 @@ SCENARIOS: Dict[str, List[Dict[str, Any]]] = {
         {"push": idle("S1")},
         {"expect": ["play work 0"], "settle": 250},
         {"advance": STALE_MS + 1000},
+        {"external": "play done"},
         {"push": enqueued("S1")},
-        {"expect": ["play work 0", "play work 0"]},
+        {"expect": ["play work 0", "play done", "play work 0"]},
         {"push": idle("S1")},
-        {"expect": ["play work 0", "play work 0", "play done"]},
+        {"expect": ["play work 0", "play done", "play work 0", "play done"]},
     ],
     # The stuck session itself being resumed must also play work again.
     "stale_session_resumed_itself": [
@@ -316,10 +328,23 @@ SCENARIOS: Dict[str, List[Dict[str, Any]]] = {
         {"push": started("GHOST")},
         {"expect": ["play work 0"]},
         {"advance": STALE_MS + 1000},
+        {"external": "play done"},
         {"push": enqueued("GHOST")},
-        {"expect": ["play work 0", "play work 0"]},
+        {"expect": ["play work 0", "play done", "play work 0"]},
         {"push": idle("GHOST")},
-        {"expect": ["play work 0", "play work 0", "play done"]},
+        {"expect": ["play work 0", "play done", "play work 0", "play done"]},
+    ],
+    # The same without a user prompt: only the execution event arrives.
+    "stale_session_resumed_by_execution": [
+        {"push": created("GHOST")},
+        {"push": started("GHOST")},
+        {"expect": ["play work 0"]},
+        {"advance": STALE_MS + 1000},
+        {"external": "play done"},
+        {"push": started("GHOST")},
+        {"expect": ["play work 0", "play done", "play work 0"]},
+        {"push": idle("GHOST")},
+        {"expect": ["play work 0", "play done", "play work 0", "play done"]},
     ],
     # A long permission wait does not drop the session once it resumes.
     "long_permission_wait_keeps_session": [
@@ -353,6 +378,80 @@ SCENARIOS: Dict[str, List[Dict[str, Any]]] = {
         {"push": idle("S2")},
         {"expect": ["play work 0", "play done"]},
     ],
+    # Another tool can stop the music while a subagent keeps this directory busy;
+    # every new prompt must bring it back.
+    "prompt_restarts_music_stopped_during_subagent": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": created("SUB", parent_id="S1")},
+        {"push": started("SUB")},
+        {"push": idle("S1")},
+        {"expect": ["play work 0"], "settle": 300},
+        {"external": "play done"},
+        {"push": {"type": "session.tool.called", "data": {"sessionID": "SUB"}}},
+        {"expect": ["play work 0", "play done"], "settle": 250},
+        {"advance": 60_000},
+        {"push": enqueued("S1")},
+        {"push": started("S1")},
+        {"expect": ["play work 0", "play done", "play work 0"]},
+        {"push": idle("S1")},
+        {"expect": ["play work 0", "play done", "play work 0"], "settle": 250},
+        {"external": "play done"},
+        {"push": created("S2")},
+        {"push": started("S2")},
+        {"expect": ["play work 0", "play done", "play work 0", "play done", "play work 0"]},
+    ],
+    # Subagents never bring the music back by themselves.
+    "subagent_does_not_restart_stopped_music": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": created("SUB1", parent_id="S1")},
+        {"push": started("SUB1")},
+        {"push": idle("S1")},
+        {"expect": ["play work 0"], "settle": 300},
+        {"external": "play done"},
+        {"push": created("SUB2", parent_id="S1")},
+        {"push": started("SUB2")},
+        {"push": status("SUB2", "busy")},
+        {"push": idle("SUB2")},
+        {"expect": ["play work 0", "play done"], "settle": 300},
+    ],
+    # Repeated events within one turn must not launch bgm again and again.
+    "one_launch_per_turn": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": status("S1", "busy")},
+        {"push": status("S1", "busy")},
+        {"push": status("S1", "busy")},
+        {"expect": ["play work 0"]},
+        {"launches": 1},
+    ],
+    # The same holds for a prompt queued while its own session is still working.
+    "prompt_restarts_music_stopped_mid_turn": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"expect": ["play work 0"]},
+        {"external": "play done"},
+        {"push": enqueued("S1")},
+        {"expect": ["play work 0", "play done", "play work 0"]},
+        {"push": idle("S1")},
+        {"expect": ["play work 0", "play done", "play work 0", "play done"]},
+    ],
+    # The main session woken by its last subagent also starts a new turn.
+    "wake_restarts_music_stopped_during_subagent": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": created("SUB", parent_id="S1")},
+        {"push": started("SUB")},
+        {"push": idle("S1")},
+        {"expect": ["play work 0"], "settle": 300},
+        {"external": "play done"},
+        {"push": idle("SUB")},
+        {"push": started("S1")},
+        {"expect": ["play work 0", "play done", "play work 0"], "settle": 2500},
+        {"push": idle("S1")},
+        {"expect": ["play work 0", "play done", "play work 0", "play done"]},
+    ],
     "permission_pauses_and_resumes": [
         {"push": created("S1")},
         {"push": started("S1")},
@@ -378,7 +477,7 @@ SCENARIOS: Dict[str, List[Dict[str, Any]]] = {
 def test_opencode_plugin_scenario(name: str, steps: List[Dict[str, Any]], tmp_path: Path) -> None:
     fake_bgm = tmp_path / "fake-bgm"
     log_path = tmp_path / "calls.log"
-    fake_bgm.write_text('#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$BGM_LOG"\n', encoding="utf-8")
+    fake_bgm.write_text(FAKE_BGM, encoding="utf-8")
     fake_bgm.chmod(0o755)
 
     plugin_path = tmp_path / "plugin.mjs"

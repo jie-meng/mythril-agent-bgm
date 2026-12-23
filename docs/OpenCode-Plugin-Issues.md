@@ -332,6 +332,29 @@ as soon as the main session went idle.
 
 ---
 
+## Issue: Prompts Stay Silent After Another Tool Stops the Music (2026-12-23)
+
+### Problem
+
+While a background subagent runs, another AI tool finishes its turn and replaces the
+work music with `done`. New prompts in OpenCode then play nothing until every subagent
+has ended.
+
+### Root Cause
+
+`isWorking` records what the plugin last asked for, not what is playing. A working
+subagent keeps it `true` after the main session goes idle, so `startWork()` returned
+early for every new prompt.
+
+### Fix
+
+Every new turn of a main session, and every user prompt, runs `bgm play work 0` again.
+The command is idempotent: it keeps the current track if work music is still playing
+and starts it otherwise. Another tool can still interrupt the music; the next prompt
+brings it back.
+
+---
+
 ## Related OpenCode Issues
 
 | Issue | Title | Status |
