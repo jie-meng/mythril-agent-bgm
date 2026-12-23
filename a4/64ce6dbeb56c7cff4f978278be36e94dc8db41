@@ -1,0 +1,29 @@
+tests/opencode_plugin_harness.mjs
+  s_12dfdb34742797::t_841d59ca73789a 6,13-15,59
+docs/OpenCode-Plugin-Issues.md
+  s_12dfdb34742797::t_841d59ca73789a 225,294-295,310-328
+  s_12dfdb34742797::t_4a2a6ac5c80a2e 329-331
+  s_12dfdb34742797::t_94ff65e2b09be7 332-334
+tests/test_opencode_integration.py
+  s_12dfdb34742797::t_841d59ca73789a 116,136-187,242-252
+  s_12dfdb34742797::t_ab1c5d1f726470 188-241,253
+src/mythril_agent_bgm/commands/integrations/opencode.py
+  s_12dfdb34742797::t_841d59ca73789a 37,43,46-49,117-118,129,133-142,146-181,196-197,210-213,218,279,313,318-319
+  s_12dfdb34742797::t_ab1c5d1f726470 36,111-114,130-132,143-145,199,227-233,235,277-278
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a464ce6dbeb56c7cff4f978278be36e94dc8db41",
+  "prompts": {},
+  "sessions": {
+    "s_12dfdb34742797": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e8831e95-82a8-4feb-8f03-0d423a5c0f8b",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Jie Meng <jmengxy@gmail.com>"
+    }
+  }
+}
