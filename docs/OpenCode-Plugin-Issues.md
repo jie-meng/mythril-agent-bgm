@@ -222,7 +222,7 @@ one restarted the music: 6–7 `bgm play work 0` calls per run.
 
 The working gate is: drop events whose own `location.directory` differs from
 `ctx.location.directory`, track every top-level main session in that directory
-(subagents are skipped via `data.parentID`), and key the remaining events on those
+(subagents, recognised by `data.parentID`, never start the music), and key the remaining events on those
 session IDs. After the fix: exactly one `play work 0` and one `play done` per run.
 
 ### Migration Map (V1 → V2)
@@ -291,7 +291,8 @@ Replace the single `mainSessionID` with three sets per instance:
 
 - `mainSessions` — top-level sessions seen in `session.created` (no `parentID`), plus
   sessions adopted from `session.inbox.enqueued` when `session.created` was missed.
-- `childSessions` — subagent sessions (created with `parentID`), always ignored.
+- `childSessions` — subagent sessions (created with `parentID`); they never start the
+  music (see the 2026-12-23 issue below for how they keep it playing).
 - `workingSessions` — main sessions that started work (`session.execution.started`,
   `session.status` busy, or a debounced user inbox item). Work music starts when the
   first enters and `done` plays only when the set empties; `session.deleted` removes
@@ -303,6 +304,31 @@ Replace the single `mainSessionID` with three sets per instance:
 |------|--------|
 | `tests/test_opencode_integration.py` (Node harness + fake bgm) | pass — second main session plays, concurrent sessions wait for all idle, subagents/other locations ignored |
 | Same scenarios against the old template | fail — second session never plays, first idle plays done early |
+
+---
+
+## Issue: Done Plays While a Background Subagent Runs (2026-12-23)
+
+### Problem
+
+The main session ends its turn while a subagent it started keeps running in the
+background. The plugin played `done` at once and the subagent worked in silence.
+
+### Root Cause
+
+Every event of a session with a `parentID` was dropped, so `workingSessions` emptied
+as soon as the main session went idle.
+
+### Fix
+
+- A working subagent joins `workingSessions`. It never starts the music, only keeps it.
+- OpenCode wakes the main session right after a subagent ends (usually within 200 ms),
+  so when the last subagent ends `done` waits 2 seconds and a wake-up keeps the track.
+- If only subagents are left, a one-minute timer releases those silent for 10 minutes;
+  no other event might ever arrive to do it.
+- Subagent activity also counts as activity of its main session, and any event other
+  than a new turn refreshes a session before stale ones are pruned. Otherwise a main
+  session waiting over 10 minutes would be dropped and `done` would play mid-turn.
 
 ---
 

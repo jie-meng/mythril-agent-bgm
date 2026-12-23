@@ -33,14 +33,20 @@ export const BGMPlugin = {
   id: "bgm",
   setup: async (ctx) => {
     const mainSessions = new Set();
-    const childSessions = new Set();
+    // Subagent sessionID -> ID of the main session it works for.
+    const childSessions = new Map();
     // sessionID -> time of its last event while working.
     const workingSessions = new Map();
     let isWorking = false;
     let lastIdleTime = 0;
     let isWaitingInput = false;
+    let finishTimer = null;
 
     const DEBOUNCE_MS = 2000;
+    // OpenCode wakes the main session right after a background subagent ends so
+    // it can use the result. Wait for that before calling the work done.
+    const WAKE_GRACE_MS = 2000;
+    const SWEEP_MS = 60 * 1000;
     // OpenCode can leave a session busy without ever publishing a terminal
     // event (seen with a session suspended right after an interrupt). Such a
     // session would hold the music forever, so one silent this long no longer
@@ -102,15 +108,73 @@ export const BGMPlugin = {
       }
     };
 
+    const touch = (sessionID) => {
+      if (workingSessions.has(sessionID)) workingSessions.set(sessionID, Date.now());
+    };
+
     const markWorking = (sessionID) => {
       pruneStale();
-      if (workingSessions.size === 0) isWorking = false;
+      // During the wake grace the work track is still playing: keep it.
+      if (workingSessions.size === 0 && finishTimer === null) isWorking = false;
       workingSessions.set(sessionID, Date.now());
       startWork();
     };
 
     const markIdle = (sessionID) => {
       workingSessions.delete(sessionID);
+      pruneStale();
+      if (workingSessions.size === 0) finishWork();
+    };
+
+    const markChildIdle = (sessionID) => {
+      if (!workingSessions.delete(sessionID)) return;
+      pruneStale();
+      if (workingSessions.size > 0) return;
+      clearTimeout(finishTimer);
+      finishTimer = setTimeout(() => {
+        finishTimer = null;
+        if (workingSessions.size === 0) finishWork();
+      }, WAKE_GRACE_MS);
+    };
+
+    // Subagents never start the music; a working one only keeps it playing
+    // after the main session has gone idle.
+    const onChildEvent = (type, data, sessionID) => {
+      touch(sessionID);
+      // A main session waiting on its subagent is silent but not stuck.
+      touch(childSessions.get(sessionID));
+
+      switch (type) {
+        case "session.execution.started":
+          workingSessions.set(sessionID, Date.now());
+          break;
+
+        case "session.status":
+          if (data?.status?.type === "busy") workingSessions.set(sessionID, Date.now());
+          else if (data?.status?.type === "idle") markChildIdle(sessionID);
+          break;
+
+        case "session.idle":
+        case "session.execution.succeeded":
+        case "session.execution.failed":
+        case "session.execution.interrupted":
+          markChildIdle(sessionID);
+          break;
+
+        case "session.deleted":
+          markChildIdle(sessionID);
+          childSessions.delete(sessionID);
+          break;
+      }
+    };
+
+    // With only subagents left, no further event may ever arrive to prune a
+    // stuck one, so check on a timer.
+    const sweepStuckChildren = () => {
+      if (workingSessions.size === 0) return;
+      for (const sessionID of workingSessions.keys()) {
+        if (!childSessions.has(sessionID)) return;
+      }
       pruneStale();
       if (workingSessions.size === 0) finishWork();
     };
@@ -129,10 +193,10 @@ export const BGMPlugin = {
       if (type === "session.created") {
         const sessionID = data.sessionID;
         if (!sessionID) return;
-        // Subagent sessions carry parentID; only top-level sessions drive the
-        // music. Remember children so their events stay ignored below.
+        // Subagent sessions carry parentID; only top-level sessions start the
+        // music.
         if (data.parentID) {
-          childSessions.add(sessionID);
+          childSessions.set(sessionID, childSessions.get(data.parentID) ?? data.parentID);
           mainSessions.delete(sessionID);
           return;
         }
@@ -143,12 +207,15 @@ export const BGMPlugin = {
 
       const sessionID = data.sessionID ?? data?.info?.id;
 
-      if (type === "session.deleted" && childSessions.delete(sessionID)) return;
+      if (childSessions.has(sessionID)) {
+        onChildEvent(type, data, sessionID);
+        return;
+      }
 
       if (type === "session.inbox.enqueued" && data?.item?.type === "user") {
         // session.created can be missed when the plugin loads after the
         // session starts. Adopt any top-level session that speaks up here.
-        if (sessionID && !childSessions.has(sessionID)) mainSessions.add(sessionID);
+        if (sessionID) mainSessions.add(sessionID);
       }
 
       if (type.startsWith("session.")) {
@@ -157,8 +224,15 @@ export const BGMPlugin = {
         return;
       }
 
+      // A stuck session starting a new turn must be pruned first so that the
+      // work music restarts; any other event proves the turn is still alive.
+      const startsTurn =
+        type === "session.execution.started" ||
+        (type === "session.status" && data?.status?.type === "busy") ||
+        (type === "session.inbox.enqueued" && data?.item?.type === "user");
+      if (!startsTurn) touch(sessionID);
       pruneStale();
-      if (workingSessions.has(sessionID)) workingSessions.set(sessionID, Date.now());
+      touch(sessionID);
 
       switch (type) {
         case "session.inbox.enqueued":
@@ -200,6 +274,9 @@ export const BGMPlugin = {
         case "session.deleted": {
           mainSessions.delete(sessionID);
           workingSessions.delete(sessionID);
+          for (const [childID, mainID] of childSessions) {
+            if (mainID === sessionID) workingSessions.delete(childID);
+          }
           if (workingSessions.size === 0 && (isWorking || isWaitingInput)) {
             isWorking = false;
             isWaitingInput = false;
@@ -233,10 +310,13 @@ export const BGMPlugin = {
     };
 
     void listen();
+    const sweepTimer = setInterval(sweepStuckChildren, SWEEP_MS);
 
     // OpenCode awaits this cleanup when the plugin is unloaded or replaced.
     return () => {
       controller.abort();
+      clearInterval(sweepTimer);
+      clearTimeout(finishTimer);
     };
   },
 };

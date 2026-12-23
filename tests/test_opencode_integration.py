@@ -113,7 +113,7 @@ SCENARIOS: Dict[str, List[Dict[str, Any]]] = {
         {"push": idle("S2")},
         {"expect": ["play work 0", "play done"]},
     ],
-    # SC2 filters: subagent sessions and other directories never trigger music.
+    # SC2 filters: subagent sessions and other directories never start music.
     "ignores_subagents_and_other_locations": [
         {"push": created("S1")},
         {"push": created("SUB", parent_id="S1")},
@@ -132,6 +132,124 @@ SCENARIOS: Dict[str, List[Dict[str, Any]]] = {
         {"expect": ["play work 0"], "settle": 250},
         {"push": idle("S1")},
         {"expect": ["play work 0", "play done"]},
+    ],
+    # A subagent outliving the main turn keeps work music; the main session it
+    # wakes keeps the same track, and done plays once everything is idle.
+    "subagent_outlives_main_turn": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": created("SUB", parent_id="S1")},
+        {"push": started("SUB")},
+        {"push": idle("S1")},
+        {"expect": ["play work 0"], "settle": 300},
+        {"push": idle("SUB")},
+        {"push": started("S1")},
+        {"expect": ["play work 0"], "settle": 2500},
+        {"push": idle("S1")},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    # Done waits for the last subagent, and still plays if nothing wakes up.
+    "last_subagent_ends_without_wake": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": created("SUB1", parent_id="S1")},
+        {"push": created("SUB2", parent_id="S1")},
+        {"push": started("SUB1")},
+        {"push": status("SUB2", "busy")},
+        {"push": idle("S1")},
+        {"push": idle("SUB1")},
+        {"expect": ["play work 0"], "settle": 2500},
+        {"push": status("SUB2", "idle")},
+        {"expect": ["play work 0"], "settle": 300},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    # A subagent that never reports its end is released without a new event.
+    "stuck_subagent_released": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": created("SUB", parent_id="S1")},
+        {"push": started("SUB")},
+        {"push": idle("S1")},
+        {"advance": STALE_MS - 60_000},
+        {"push": {"type": "session.tool.called", "data": {"sessionID": "SUB"}}},
+        {"advance": 120_000},
+        {"expect": ["play work 0"], "settle": 250},
+        {"advance": STALE_MS},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    # The timer must not release a main session that is merely silent.
+    "silent_main_session_not_swept": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"expect": ["play work 0"]},
+        {"advance": STALE_MS + 60_000},
+        {"expect": ["play work 0"], "settle": 250},
+    ],
+    # A main session that resumes after a long silence is still working.
+    "silent_main_resumes_before_subagent_ends": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"expect": ["play work 0"]},
+        {"advance": STALE_MS + 60_000},
+        {"push": {"type": "session.tool.success", "data": {"sessionID": "S1"}}},
+        {"push": created("SUB", parent_id="S1")},
+        {"push": started("SUB")},
+        {"push": idle("SUB")},
+        {"expect": ["play work 0"], "settle": 2500},
+        {"push": idle("S1")},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    # Waiting on an active subagent does not make the main session stale.
+    "main_waits_long_on_active_subagent": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": created("SUB", parent_id="S1")},
+        {"push": started("SUB")},
+        {"advance": STALE_MS - 60_000},
+        {"push": {"type": "session.tool.called", "data": {"sessionID": "SUB"}}},
+        {"advance": 120_000},
+        {"push": idle("SUB")},
+        {"expect": ["play work 0"], "settle": 2500},
+        {"push": idle("S1")},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    # A stuck main session does not block done when a subagent ends last.
+    "stuck_main_released_when_subagent_ends": [
+        {"push": created("GHOST")},
+        {"push": started("GHOST")},
+        {"advance": STALE_MS - 60_000},
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": created("SUB", parent_id="S1")},
+        {"push": started("SUB")},
+        {"push": idle("S1")},
+        {"advance": 120_000},
+        {"push": idle("SUB")},
+        {"expect": ["play work 0"], "settle": 300},
+        {"expect": ["play work 0", "play done"]},
+    ],
+    # Deleting the main session also releases nested subagents.
+    "deleted_main_with_nested_subagent": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": created("SUB", parent_id="S1")},
+        {"push": created("NESTED", parent_id="SUB")},
+        {"push": started("NESTED")},
+        {"expect": ["play work 0"]},
+        {"push": deleted("S1")},
+        {"expect": ["play work 0", "stop"]},
+    ],
+    # Deleting the main session stops the music even with a subagent running.
+    "deleted_main_with_subagent": [
+        {"push": created("S1")},
+        {"push": started("S1")},
+        {"push": created("SUB", parent_id="S1")},
+        {"push": started("SUB")},
+        {"expect": ["play work 0"]},
+        {"push": deleted("S1")},
+        {"expect": ["play work 0", "stop"]},
+        {"push": deleted("SUB")},
+        {"expect": ["play work 0", "stop"], "settle": 2500},
     ],
     # Deleting one session does not cut the music of another working session.
     "deleted_session": [

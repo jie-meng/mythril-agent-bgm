@@ -3,12 +3,15 @@
 // argv[2] = plugin module path, argv[3] = JSON steps file. The fake bgm
 // executable records each invocation in $BGM_LOG. Steps push an event into
 // the plugin's subscription stream, move the plugin's clock forward
-// ({ advance: ms }), or assert the accumulated calls.
+// ({ advance: ms }, which also fires its intervals once), or assert the accumulated calls.
 import fs from "node:fs";
 
 let clockOffset = 0;
 const realNow = Date.now;
 Date.now = () => realNow() + clockOffset;
+
+const intervals = [];
+globalThis.setInterval = (callback) => intervals.push(callback);
 
 const pluginModule = await import(process.argv[2]);
 const plugin = pluginModule.default;
@@ -53,6 +56,7 @@ for (const step of steps) {
     while (queue.length > 0) await sleep(5);
     await sleep(50);
     clockOffset += step.advance;
+    for (const callback of intervals) callback();
     continue;
   }
   if (step.push) {
