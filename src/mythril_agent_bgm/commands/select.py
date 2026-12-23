@@ -6,7 +6,7 @@ Select configuration command for AI BGM.
 import json
 import subprocess
 import sys
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 import click
 
@@ -67,13 +67,29 @@ def save_selection(selection: str) -> None:
         json.dump(data, f, indent=2)
 
 
+def _handle_nav_key(key: int, count: int, pending_g: bool) -> Tuple[Optional[int], bool]:
+    """Map a vim-style navigation key to a cursor position.
+
+    Returns (cursor, pending_g). A cursor of None means the key was not a
+    navigation key (the caller keeps its cursor and handles the key itself).
+    `gg` jumps to the first item, `G` to the last one.
+    """
+    if pending_g and key == ord("g"):
+        return 0, False
+    if key == ord("g"):
+        return None, True
+    if key == ord("G"):
+        return count - 1, False
+    return None, False
+
+
 def curses_single_select(
     stdscr: curses.window,
     title: str,
     items: List[str],
     current_index: int = 0,
 ) -> Optional[int]:
-    """Interactive single-select with arrow keys and enter/space.
+    """Interactive single-select with arrow keys, vim-style gg/G and enter/space.
 
     Returns the selected index, or None if the user cancelled (q/Esc).
     The cursor starts at current_index (the already-saved selection).
@@ -86,6 +102,7 @@ def curses_single_select(
 
     cursor = current_index
     scroll_offset = 0
+    pending_g = False
 
     def draw() -> None:
         nonlocal scroll_offset
@@ -93,8 +110,11 @@ def curses_single_select(
         max_y, max_x = stdscr.getmaxyx()
 
         stdscr.addstr(0, 0, title, curses.A_BOLD)
-        hint = "↑/↓ or i/j move | Enter/Space confirm | q quit"
-        stdscr.addstr(1, 0, hint, curses.color_pair(3))
+        hint = "↑/↓ or i/j move | gg/G top/bottom | Enter/Space confirm | q quit"
+        try:
+            stdscr.addstr(1, 0, hint[: max_x - 1], curses.color_pair(3))
+        except curses.error:
+            pass
 
         list_start_row = 3
         visible_rows = max_y - list_start_row - 2
@@ -115,9 +135,7 @@ def curses_single_select(
             color = curses.color_pair(2) if is_cursor else 0
             display = f"{prefix}{item}"
             try:
-                stdscr.addstr(
-                    list_start_row + idx, 0, display[: max_x - 1], attr | color
-                )
+                stdscr.addstr(list_start_row + idx, 0, display[: max_x - 1], attr | color)
             except curses.error:
                 pass
 
@@ -126,6 +144,11 @@ def curses_single_select(
     while True:
         draw()
         key = stdscr.getch()
+
+        nav_cursor, pending_g = _handle_nav_key(key, len(items), pending_g)
+        if nav_cursor is not None:
+            cursor = nav_cursor
+            continue
 
         if key in (curses.KEY_UP, ord("i"), ord("k")):
             cursor = (cursor - 1) % len(items)
@@ -148,9 +171,7 @@ def select():
         sys.exit(1)
 
     current_selection = load_current_selection()
-    current_index = (
-        options.index(current_selection) if current_selection in options else 0
-    )
+    current_index = options.index(current_selection) if current_selection in options else 0
 
     chosen_index = curses.wrapper(
         curses_single_select,
