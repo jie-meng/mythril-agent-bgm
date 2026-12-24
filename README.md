@@ -6,8 +6,6 @@
 
 English | [中文](./README.zh-CN.md)
 
-> "AI fatigue is real." - [Siddhant Khare](https://siddhantkhare.com/writing/ai-fatigue-is-real)
-
 `mythril-agent-bgm` is a cross-platform CLI tool that adds audio feedback to AI-assisted coding sessions.
 It plays looped work music while the agent is active, plays a done cue when work finishes, and stops
 automatically at session end.

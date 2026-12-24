@@ -6,8 +6,6 @@
 
 [English](./README.md) | 中文
 
-> "AI fatigue is real." - [Siddhant Khare](https://siddhantkhare.com/writing/ai-fatigue-is-real)
-
 `mythril-agent-bgm` 是一个跨平台 CLI 工具，为 AI 协作编程提供声音反馈。
 当 AI 进入工作状态时循环播放工作音乐；任务完成时播放结束提示音；会话结束时自动停止。
 
