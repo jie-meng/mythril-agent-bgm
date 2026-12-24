@@ -29,6 +29,10 @@ def _owner_dir(tmp_path, monkeypatch):
         "mythril_agent_bgm.commands.hook.get_lock_file",
         lambda: tmp_path / "bgm_player.lock",
     )
+    monkeypatch.setattr(
+        "mythril_agent_bgm.commands.hook.LogManager.get_log_file",
+        lambda: tmp_path / "bgm_player.log",
+    )
 
 
 def _owner_file(tmp_path):
@@ -176,6 +180,121 @@ def test_idle_leaves_another_sessions_music_alone(tmp_path):
     )
     assert result.exit_code == 0
     start.assert_not_called()
+
+
+WAITING_STOP = json.dumps(
+    {"session_id": "session-a", "background_tasks": [{"type": "shell", "id": "b1"}]}
+)
+SESSION_A = json.dumps({"session_id": "session-a"})
+
+
+def _invoke_idle(session="session-a"):
+    return _invoke(["idle"], input_text=json.dumps({"session_id": session}), work_playing=True)
+
+
+def test_idle_keeps_work_while_background_tasks_run(tmp_path):
+    _invoke(["stop"], input_text=WAITING_STOP, work_playing=True)
+    result, start = _invoke_idle()
+    assert result.exit_code == 0
+    assert result.stdout == ""
+    start.assert_not_called()
+    assert _owner_file(tmp_path).read_text() == "session-a"
+
+
+def test_idle_plays_done_when_a_resumed_turn_never_stops():
+    """An interrupted turn fires no Stop, so the idle fallback must return."""
+    _invoke(["stop"], input_text=WAITING_STOP, work_playing=True)
+    _invoke(["work"], input_text=SESSION_A, work_playing=True)
+    _, start = _invoke_idle()
+    start.assert_called_once_with("done", 1)
+
+
+def test_stop_without_background_tasks_ends_the_wait(tmp_path):
+    _invoke(["stop"], input_text=WAITING_STOP, work_playing=True)
+    _, start = _invoke(["stop"], input_text=SESSION_A, work_playing=True)
+    start.assert_called_once_with("done", 1)
+    assert not (tmp_path / "bgm_background_wait").exists()
+
+
+def test_end_ends_the_wait_even_without_ownership(tmp_path):
+    _invoke(["stop"], input_text=WAITING_STOP, work_playing=True)
+    _owner_file(tmp_path).write_text("session-b")
+    _, kill = _invoke_end(SESSION_A)
+    kill.assert_not_called()
+    assert not (tmp_path / "bgm_background_wait").exists()
+
+
+@pytest.mark.parametrize("command", ["work", "stop", "end"])
+def test_other_sessions_do_not_end_the_wait(tmp_path, command):
+    _invoke(["stop"], input_text=WAITING_STOP, work_playing=True)
+    other = json.dumps({"session_id": "session-b"})
+    if command == "end":
+        _invoke_end(other)
+    else:
+        _invoke([command], input_text=other, work_playing=True)
+    assert (tmp_path / "bgm_background_wait").read_text() == "session-a"
+
+
+def test_newest_waiting_session_replaces_the_note(tmp_path):
+    """The replaced session no longer owns the music, so its idle stays quiet."""
+    _invoke(["stop"], input_text=WAITING_STOP, work_playing=True)
+    other = json.dumps({"session_id": "session-b", "background_tasks": [{"type": "shell"}]})
+    _invoke(["stop"], input_text=other, work_playing=True)
+    for session in ("session-a", "session-b"):
+        _, start = _invoke_idle(session)
+        start.assert_not_called()
+
+
+def test_stop_keeps_ownership_claimed_while_done_starts(tmp_path):
+    _owner_file(tmp_path).write_text("session-a")
+    with (
+        mock.patch("mythril_agent_bgm.commands.hook.is_bgm_enabled", return_value=True),
+        mock.patch(
+            "mythril_agent_bgm.commands.hook.start_background_player",
+            side_effect=lambda *_: _owner_file(tmp_path).write_text("session-b"),
+        ),
+    ):
+        CliRunner().invoke(hook, ["stop"], input=SESSION_A)
+    assert _owner_file(tmp_path).read_text() == "session-b"
+
+
+def test_hooks_log_what_they_decided(tmp_path):
+    first = json.dumps({"session_id": "aaaaaaaa-1111"})
+    waiting = json.dumps({"session_id": "aaaaaaaa-1111", "background_tasks": [{"type": "shell"}]})
+    second = json.dumps({"session_id": "bbbbbbbb-2222"})
+    _invoke(["work"], input_text=first)
+    _invoke(["stop"], input_text=waiting, work_playing=True)
+    _invoke(["idle"], input_text=first, work_playing=True)
+    _invoke(["stop"], input_text=second, work_playing=True)
+    _invoke(["idle"], input_text=second, work_playing=True)
+    _invoke_end(second)
+    _invoke(["stop"], input_text=first, work_playing=True)
+    _invoke(["idle"], input_text=first, work_playing=False)
+    _invoke(["idle"], input_text=first, work_playing=True)
+    _invoke(["work"], input_text=first)
+    _invoke_end(first)
+    lines = (tmp_path / "bgm_player.log").read_text().splitlines()
+    assert [line.split("] HOOK ", 1)[1] for line in lines] == [
+        "work session=aaaaaaaa: work",
+        "stop session=aaaaaaaa: keep work, background tasks running",
+        "idle session=aaaaaaaa: keep work, background tasks running",
+        "stop session=bbbbbbbb: ignored, another session owns the music",
+        "idle session=bbbbbbbb: ignored, another session owns the music",
+        "end session=bbbbbbbb: ignored, not the owner",
+        "stop session=aaaaaaaa: done",
+        "idle session=aaaaaaaa: ignored, work is not playing",
+        "idle session=aaaaaaaa: done",
+        "work session=aaaaaaaa: work",
+        "end session=aaaaaaaa: stop",
+    ]
+
+
+def test_hooks_survive_an_unwritable_log(tmp_path):
+    (tmp_path / "bgm_player.log").mkdir()
+    result, start = _invoke(["stop"], input_text=SESSION_A)
+    assert result.exit_code == 0
+    assert result.stdout == ""
+    start.assert_called_once_with("done", 1)
 
 
 def test_end_stops_music_for_the_owning_session(tmp_path):
