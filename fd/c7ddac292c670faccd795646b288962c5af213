@@ -1,0 +1,25 @@
+src/mythril_agent_bgm/commands/hook.py
+  s_9b3e9236901b9a::t_563ec31fcdf6a1 192-193,195,215,217-222,238
+  s_9b3e9236901b9a::t_4eadff85ee4447 9,18,100-149,163-164,180-181,186,188,191,200-204,210,213-214,232,240
+  s_9b3e9236901b9a::t_3fc224c2cea031 216,233
+tests/test_hook.py
+  s_9b3e9236901b9a::t_4eadff85ee4447 32-35,185-237,240,276,289-297
+  s_9b3e9236901b9a::t_563ec31fcdf6a1 238-239,241-275,277-288
+  s_9b3e9236901b9a::t_786c2ac7946559 298-299
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fdc7ddac292c670faccd795646b288962c5af213",
+  "prompts": {},
+  "sessions": {
+    "s_9b3e9236901b9a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d5f3c41-b905-4cad-957f-efa928caceb8",
+        "model": "unknown"
+      },
+      "human_author": "Jie Meng <jmengxy@gmail.com>"
+    }
+  }
+}
